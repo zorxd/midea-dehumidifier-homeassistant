@@ -1,6 +1,6 @@
 # Midea Dehumidifier (Cloud) for Home Assistant
 
-A Home Assistant integration, available in HACS, that reads and controls a Midea dehumidifier through the Midea cloud, the same way the Midea app does. Use it when Home Assistant can't reach the dehumidifier on your local network, for example because they are in different buildings. If they are on the same network, Home Assistant's official [Midea integration](https://www.home-assistant.io/integrations/midea/) (2026.8 or later) is a better choice: it controls the dehumidifier locally, without depending on Midea's servers.
+A community integration, available in the Home Assistant Marketplace and in HACS, that reads and controls a Midea dehumidifier through the Midea cloud, the same way the Midea app does. Use it when Home Assistant can't reach the dehumidifier on your local network, for example because they are in different buildings. If they are on the same network, Home Assistant's official [Midea integration](https://www.home-assistant.io/integrations/midea/) (2026.8 or later) is a better choice: it controls the dehumidifier locally, without depending on Midea's servers.
 
 Tested with a Midea Cube 50-pint dehumidifier and the MSmartHome cloud (the Midea Smart Home app).
 
@@ -15,8 +15,8 @@ Setting a target humidity switches the dehumidifier to Set mode, since the other
 
 ## Installation
 
-1. In HACS, search for **Midea Dehumidifier (Cloud)**.
-2. Download it.
+1. Open **Settings -> Marketplace** (Home Assistant 2026.11 or later), or HACS on older versions.
+2. Search for **Midea Dehumidifier (Cloud)** and install it.
 3. Restart Home Assistant.
 4. Go to **Settings -> Devices & services -> Add integration** and search for **Midea Dehumidifier (Cloud)**.
 5. Enter the e-mail and password of your Midea account and choose the app it belongs to. Accounts from the Midea Smart Home app are **MSmartHome**.
