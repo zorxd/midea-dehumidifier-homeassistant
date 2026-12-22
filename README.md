@@ -1,6 +1,6 @@
 # Midea Dehumidifier (Cloud) for Home Assistant
 
-A HACS custom integration that reads and controls a Midea dehumidifier through the Midea cloud, the same way the Midea app does. Use it when Home Assistant can't reach the dehumidifier on your local network, for example because they are in different buildings. If they are on the same network, a local integration such as [Midea AC LAN](https://github.com/wuwentao/midea_ac_lan) is faster and doesn't depend on Midea's servers.
+A Home Assistant integration, available in HACS, that reads and controls a Midea dehumidifier through the Midea cloud, the same way the Midea app does. Use it when Home Assistant can't reach the dehumidifier on your local network, for example because they are in different buildings. If they are on the same network, Home Assistant's official [Midea integration](https://www.home-assistant.io/integrations/midea/) (2026.8 or later) is a better choice: it controls the dehumidifier locally, without depending on Midea's servers.
 
 Tested with a Midea Cube 50-pint dehumidifier and the MSmartHome cloud (the Midea Smart Home app).
 
@@ -15,8 +15,8 @@ Setting a target humidity switches the dehumidifier to Set mode, since the other
 
 ## Installation
 
-1. In HACS, add this repository as a custom repository of type **Integration**.
-2. Download **Midea Dehumidifier (Cloud)**.
+1. In HACS, search for **Midea Dehumidifier (Cloud)**.
+2. Download it.
 3. Restart Home Assistant.
 4. Go to **Settings -> Devices & services -> Add integration** and search for **Midea Dehumidifier (Cloud)**.
 5. Enter the e-mail and password of your Midea account and choose the app it belongs to. Accounts from the Midea Smart Home app are **MSmartHome**.
@@ -52,7 +52,7 @@ The integration polls the cloud every 5 minutes by default, which is plenty for 
 
 ## How it works
 
-The integration uses the [midea-beautiful-air](https://github.com/nbogojevic/midea-beautiful-air) library, which is no longer maintained and stopped working with the current Midea cloud. The integration works around this:
+The integration uses the [midea-beautiful-air](https://github.com/nbogojevic/midea-beautiful-air) library. Its author has frozen it (only critical fixes are considered), and on its own it no longer works with the current Midea cloud. The integration works around this:
 
 - **Login:** the library logs in with a device ID that all its users share, and the cloud now rejects it ("too many devices logged in", error 65027). The integration creates a random device ID and push token at setup and keeps using them, so Home Assistant always looks like the same phone.
 - **Commands:** the cloud now rejects the fields the library sends to the appliance. The integration sends the request the way the cloud expects it (`applianceCode` and only the fields the cloud accepts).
