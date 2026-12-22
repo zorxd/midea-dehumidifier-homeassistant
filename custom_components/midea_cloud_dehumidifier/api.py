@@ -59,8 +59,15 @@ def new_device_identity() -> tuple[str, str]:
     return token_hex(8), token_urlsafe(120)
 
 
+class _SessionRenewedError(MideaError):
+    """Raised when a command was encrypted for a session that has been replaced."""
+
+
 class _MideaCloud(MideaCloud):
     """Midea cloud client that sends commands the way the cloud now expects."""
+
+    # Session the command being sent was encrypted for
+    _send_session: dict[str, Any] | None = None
 
     def use_credentials(self, credentials: dict[str, str]) -> None:
         """Log in with stored password hashes instead of the password.
@@ -80,11 +87,27 @@ class _MideaCloud(MideaCloud):
             login_id, credentials["password_md5_md5"]
         )
 
+    def appliance_transparent_send(self, appliance_id: str, data: bytes) -> list[bytes]:
+        """Send a command, again if the session was renewed meanwhile."""
+        self._send_session = self._session
+        try:
+            return super().appliance_transparent_send(appliance_id, data)
+        except _SessionRenewedError:
+            self._send_session = self._session
+            return super().appliance_transparent_send(appliance_id, data)
+
     def api_request(self, endpoint, args=None, *rest, **kwargs):
         # The cloud rejects unknown fields in transparent/send: it wants
         # "applianceCode" instead of "applianceId", and none of the extra
         # fields the library adds when the body has no "reqId"
         if endpoint == "/v1/appliance/transparent/send" and args:
+            # The library retries by calling this again. The order is encrypted
+            # with the session's key, so after a new login it is useless
+            if (
+                self._send_session is not None
+                and self._session is not self._send_session
+            ):
+                raise _SessionRenewedError("The Midea cloud session was renewed")
             kwargs["data"] = {
                 "appId": self._appid,
                 "format": cloud_module.CLOUD_API_FORMAT,
@@ -95,11 +118,14 @@ class _MideaCloud(MideaCloud):
                 "deviceId": self._device_id,
                 "reqId": token_hex(16),
                 "uid": self._uid or "",
+            }
+            # The library adds args to data. A retry keeps args but not data,
+            # so the command itself must be in args
+            args = {
                 "order": args["order"],
                 "funId": args["funId"],
                 "applianceCode": args.get("applianceCode", args.get("applianceId")),
             }
-            args = {}
         return super().api_request(endpoint, args, *rest, **kwargs)
 
 
@@ -207,6 +233,9 @@ class MideaDehumidifierClient:
         def run(cloud: MideaCloud) -> dict[str, Any]:
             if self._device is None:
                 raise MideaApiError("The dehumidifier has not been read yet")
+            # A command carries the whole state, so read it first: otherwise it
+            # would undo changes made elsewhere since the last poll
+            self._device.refresh(cloud)
             self._device.set_state(cloud=cloud, **changes)
             return self._snapshot()
 

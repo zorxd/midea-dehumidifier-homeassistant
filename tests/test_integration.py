@@ -5,16 +5,20 @@
 
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from midea_beautiful.lan import LanDevice
+from midea_beautiful.midea import APPLIANCE_TYPE_DEHUMIDIFIER
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import requests
 
 from custom_components.midea_cloud_dehumidifier.api import (
     MideaApiAuthError,
+    MideaDehumidifierClient,
     _MideaCloud,
     password_credentials,
 )
@@ -224,7 +228,7 @@ async def test_controls_send_changes(hass: HomeAssistant) -> None:
         )
 
     assert calls == [
-        {"target_humidity": 45},
+        {"target_humidity": 45, "mode": 1},
         {"mode": 2},
         {"fan_speed": 80},
         {"running": False},
@@ -379,7 +383,8 @@ def test_transparent_send_body_has_only_accepted_fields() -> None:
     sent = {}
 
     def fake_api_request(self, endpoint, args=None, *rest, **kwargs):
-        sent.update(args=args, data=kwargs.get("data"))
+        # The library adds args to data
+        sent.update({**kwargs["data"], **args})
 
     with patch(
         "midea_beautiful.cloud.MideaCloud.api_request", fake_api_request
@@ -389,10 +394,110 @@ def test_transparent_send_body_has_only_accepted_fields() -> None:
             {"order": "o", "funId": "0000", "applianceId": "1506"},
         )
 
-    assert sent["args"] == {}
-    assert set(sent["data"]) <= accepted
-    assert sent["data"]["applianceCode"] == "1506"
-    assert sent["data"]["deviceId"] == "0123456789abcdef"
+    assert set(sent) <= accepted
+    assert sent["order"] == "o"
+    assert sent["applianceCode"] == "1506"
+    assert sent["deviceId"] == "0123456789abcdef"
+
+
+def _logged_in_cloud() -> _MideaCloud:
+    """Return a cloud client with a session, which retries without waiting."""
+    cloud = _MideaCloud(
+        appkey="key",
+        account="a",
+        password="p",
+        iot_key="iot",
+        hmac_key="hmac",
+        proxied="v5",
+    )
+    cloud.sleep_interval = 0
+    cloud._country_code = "CA"
+    cloud._login_id = "login"
+    cloud._session = {"uid": "1"}
+    cloud._security._data_key = "0" * 16
+    cloud._security._data_iv = "0" * 16
+    return cloud
+
+
+def _reply(cloud: _MideaCloud) -> Mock:
+    """Return a successful answer to a command."""
+    reply = cloud._security.aes_encrypt_string(",".join(["1"] * 60))
+    return Mock(text=json.dumps({"code": 0, "data": {"reply": reply}}))
+
+
+def test_retried_command_is_complete() -> None:
+    """A command retried after a network error still carries the order."""
+    cloud = _logged_in_cloud()
+    bodies = []
+
+    def post(url, data, **kwargs):
+        bodies.append(json.loads(data))
+        if len(bodies) == 1:
+            raise requests.ConnectionError("network down")
+        return _reply(cloud)
+
+    with patch("midea_beautiful.cloud.requests.post", post):
+        assert cloud.appliance_transparent_send("1506", b"command") == [b"\x01" * 20]
+
+    first, second = bodies
+    assert second["order"] == first["order"]
+    assert second["funId"] == "0000"
+    assert second["applianceCode"] == "1506"
+    assert set(second) == set(first)
+
+
+def test_command_is_encrypted_again_after_new_login() -> None:
+    """A command retried in a new session is encrypted with the new key."""
+    cloud = _logged_in_cloud()
+    orders = []
+
+    def post(url, data, **kwargs):
+        orders.append(json.loads(data)["order"])
+        if len(orders) == 1:
+            return Mock(text=json.dumps({"code": 3106, "msg": "invalid session"}))
+        return _reply(cloud)
+
+    def log_in(self):
+        self._session = {"uid": "2"}
+        self._security._data_key = "1" * 16
+
+    with patch("midea_beautiful.cloud.requests.post", post), patch.object(
+        _MideaCloud, "_login_proxied", log_in
+    ):
+        assert cloud.appliance_transparent_send("1506", b"command") == [b"\x01" * 20]
+
+    assert len(orders) == 2
+    assert orders[0] != orders[1]
+    # Readable with the new session's key
+    assert cloud._security.aes_decrypt_string(orders[1]) == ",".join(
+        str(byte) for byte in b"command"
+    )
+
+
+def test_command_keeps_changes_made_elsewhere() -> None:
+    """Turned off in the Midea app since the last poll: a new fan speed keeps it off."""
+    client = MideaDehumidifierClient(
+        account="a", app="MSmartHome", device_id="d", push_token="t", credentials={}
+    )
+    client._cloud = Mock()
+    device = LanDevice(
+        appliance_id="1506", appliance_type=APPLIANCE_TYPE_DEHUMIDIFIER
+    )
+    device.state.running = True
+    client._device = device
+    applied = []
+
+    def refresh(cloud=None):
+        device.state.running = False
+
+    def apply(cloud=None):
+        applied.append((device.state.running, device.state.fan_speed))
+
+    with patch.object(device, "refresh", refresh), patch.object(device, "apply", apply):
+        data = client.set_state(fan_speed=80)
+
+    assert applied == [(False, 80)]
+    assert data["running"] is False
 
 
 async def test_humidity_uses_5_percent_steps(hass: HomeAssistant) -> None:

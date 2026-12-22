@@ -93,10 +93,8 @@ class MideaDehumidifier(MideaCoordinatorEntity, HumidifierEntity):
         """
         humidity = round(humidity / HUMIDITY_STEP) * HUMIDITY_STEP
         humidity = min(max(humidity, MIN_HUMIDITY), MAX_HUMIDITY)
-        changes: dict[str, Any] = {"target_humidity": humidity}
-        if self.coordinator.data.get("mode") != MODE_SET:
-            changes["mode"] = MODE_SET
-        await self.coordinator.async_set_state(**changes)
+        # Always sent, since the mode may have changed since the last poll
+        await self.coordinator.async_set_state(target_humidity=humidity, mode=MODE_SET)
 
     async def async_set_mode(self, mode: str) -> None:
         """Set the operating mode."""
