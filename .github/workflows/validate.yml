@@ -36,4 +36,9 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install pytest-homeassistant-custom-component midea-beautiful-air==0.10.7
+      # The test fixtures need the habluetooth version Home Assistant pins, but
+      # pip installs the latest
+      - run: |
+          constraints="$(python -c 'import homeassistant; print(homeassistant.__path__[0])')/package_constraints.txt"
+          pip install habluetooth -c "$constraints"
       - run: python -m pytest -q
